@@ -36,6 +36,13 @@ import {
   MousePointerClick,
   MessageCircle,
   Calendar,
+  Briefcase,
+  ChevronDown,
+  ChevronRight,
+  Layers,
+  FileSpreadsheet,
+  Users,
+  Handshake,
 } from 'lucide-react';
 import {
   adminGetAllProperties,
@@ -54,11 +61,13 @@ import {
   getSocieties,
   adminSaveSociety,
   adminDeleteSociety,
+  getCrmInventory,
   DB_EVENTS,
 } from '@/lib/db';
 import { uploadPropertyImage, uploadPdfToStorage } from '@/lib/image-compressor';
 import { downloadInquiryInvoice } from '@/lib/invoice-generator';
 import SearchableSelect from '@/components/SearchableSelect';
+import AdminCrmSuite, { CrmSubTab } from '@/components/AdminCrmSuite';
 import { PAKISTAN_CITIES, PROPERTY_TYPES, AREA_UNITS } from '@/lib/constants';
 import { parsePropertySpecs, serializePropertyFeatures, CustomSpecification } from '@/lib/specs-helper';
 import {
@@ -68,6 +77,7 @@ import {
   Inquiry,
   SiteSettings,
   Society,
+  CrmInventoryItem,
   PropertyPurpose,
   PropertyType,
   AreaUnit,
@@ -90,8 +100,10 @@ export default function AdminPage() {
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<
-    'overview' | 'properties' | 'societies' | 'banners' | 'inquiries' | 'settings' | 'analytics'
+    'overview' | 'crm' | 'properties' | 'societies' | 'banners' | 'inquiries' | 'settings' | 'analytics'
   >('overview');
+  const [crmSubTab, setCrmSubTab] = useState<CrmSubTab>('crm-dashboard');
+  const [crmMenuOpen, setCrmMenuOpen] = useState(true);
 
   // Analytics Dashboard State
   const [analyticsRange, setAnalyticsRange] = useState<'today' | 'week' | 'month'>('month');
@@ -104,6 +116,7 @@ export default function AdminPage() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [banners, setBanners] = useState<HeroBanner[]>([]);
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
+  const [crmInventory, setCrmInventory] = useState<CrmInventoryItem[]>([]);
   const [settings, setSettings] = useState<SiteSettings | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -171,13 +184,14 @@ export default function AdminPage() {
   const loadAdminData = async () => {
     setLoading(true);
     try {
-      const [p, c, b, inq, sett, socs] = await Promise.all([
+      const [p, c, b, inq, sett, socs, inv] = await Promise.all([
         adminGetAllProperties(),
         getCategories(),
         adminGetAllBanners(),
         getInquiries(),
         getSiteSettings(),
         getSocieties(),
+        getCrmInventory(),
       ]);
       setProperties(p);
       setCategories(c);
@@ -185,6 +199,7 @@ export default function AdminPage() {
       setInquiries(inq);
       setSettings(sett);
       setSocieties(socs);
+      setCrmInventory(inv);
     } catch (e) {
       console.error('Failed to load admin data:', e);
       showToast('Error syncing remote database', 'error');
@@ -203,6 +218,7 @@ export default function AdminPage() {
       window.addEventListener(DB_EVENTS.BANNERS_UPDATED, handleSync);
       window.addEventListener(DB_EVENTS.INQUIRIES_UPDATED, handleSync);
       window.addEventListener(DB_EVENTS.SETTINGS_UPDATED, handleSync);
+      window.addEventListener(DB_EVENTS.CRM_INVENTORY_UPDATED, handleSync);
       return () => {
         window.removeEventListener(DB_EVENTS.PROPERTIES_UPDATED, handleSync);
         window.removeEventListener(DB_EVENTS.SOCIETIES_UPDATED, handleSync);
@@ -210,6 +226,7 @@ export default function AdminPage() {
         window.removeEventListener(DB_EVENTS.BANNERS_UPDATED, handleSync);
         window.removeEventListener(DB_EVENTS.INQUIRIES_UPDATED, handleSync);
         window.removeEventListener(DB_EVENTS.SETTINGS_UPDATED, handleSync);
+        window.removeEventListener(DB_EVENTS.CRM_INVENTORY_UPDATED, handleSync);
       };
     }
   }, [isAuthenticated]);
@@ -788,6 +805,107 @@ export default function AdminPage() {
               <span>Overview</span>
             </button>
 
+            {/* COLLAPSIBLE CRM SUITE MENU WITH SUBMENUS */}
+            <div className="space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setCrmMenuOpen((prev) => !prev);
+                  if (activeTab !== 'crm') {
+                    setActiveTab('crm');
+                  }
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl transition-all ${
+                  activeTab === 'crm'
+                    ? 'bg-gradient-to-r from-brand-gold-500/20 to-amber-500/10 text-brand-gold-300 border border-brand-gold-500/40 font-black'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Briefcase className="w-4 h-4 text-brand-gold-400" />
+                  <span>CRM Suite</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-brand-gold-500/20 text-brand-gold-300 font-bold">
+                    {crmInventory.length}
+                  </span>
+                  {crmMenuOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                </div>
+              </button>
+
+              {crmMenuOpen && (
+                <div className="pl-3 space-y-1 border-l border-slate-800 ml-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('crm');
+                      setCrmSubTab('crm-dashboard');
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all ${
+                      activeTab === 'crm' && crmSubTab === 'crm-dashboard'
+                        ? 'bg-brand-gold-500 text-slate-950 font-black'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>CRM Dashboard</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('crm');
+                      setCrmSubTab('crm-inventory');
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[11px] transition-all ${
+                      activeTab === 'crm' && crmSubTab === 'crm-inventory'
+                        ? 'bg-brand-gold-500 text-slate-950 font-black'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Plot Inventory (Excel)</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('crm');
+                      setCrmSubTab('crm-leads');
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-[11px] transition-all ${
+                      activeTab === 'crm' && crmSubTab === 'crm-leads'
+                        ? 'bg-brand-gold-500 text-slate-950 font-black'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Leads Pipeline</span>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('crm');
+                      setCrmSubTab('crm-deals');
+                    }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[11px] transition-all ${
+                      activeTab === 'crm' && crmSubTab === 'crm-deals'
+                        ? 'bg-brand-gold-500 text-slate-950 font-black'
+                        : 'text-slate-400 hover:text-white hover:bg-slate-800/50'
+                    }`}
+                  >
+                    <Handshake className="w-3.5 h-3.5" />
+                    <span>Deals &amp; Follow-ups</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => setActiveTab('properties')}
@@ -1013,9 +1131,95 @@ export default function AdminPage() {
                   <BarChart3 className="w-4 h-4 text-brand-gold-400" />
                   <span>View Analytics & Insights</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('crm');
+                    setCrmSubTab('crm-inventory');
+                  }}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-brand-gold-300 font-bold text-xs flex items-center gap-2 border border-brand-gold-500/30"
+                >
+                  <Briefcase className="w-4 h-4 text-brand-gold-400" />
+                  <span>Open Plot CRM (Excel Search)</span>
+                </button>
               </div>
             </div>
           </div>
+        )}
+
+        {/* TAB: CRM SUITE (DASHBOARD, EXCEL PLOT INVENTORY, LEADS PIPELINE, DEALS) */}
+        {activeTab === 'crm' && (
+          <AdminCrmSuite
+            activeSubTab={crmSubTab}
+            onSelectSubTab={setCrmSubTab}
+            properties={properties}
+            inquiries={inquiries}
+            inventory={crmInventory}
+            settings={settings}
+            onRefreshData={loadAdminData}
+            onShowToast={showToast}
+            onEditWebsiteProperty={handleEditProperty}
+            onPublishPlotToWebsite={(plot) => {
+              const title = `${plot.size_value} ${plot.size_unit} ${plot.category} #${plot.plot_number} in ${plot.block}, ${plot.society_phase}`;
+              const propType: PropertyType = plot.category.toLowerCase().includes('home')
+                ? 'Homes'
+                : plot.category.toLowerCase().includes('commercial')
+                ? 'Commercial'
+                : 'Plots';
+              setShowBedrooms(propType === 'Homes');
+              setShowBathrooms(propType === 'Homes');
+              setCustomSpecs([]);
+              setEditingProperty({
+                title,
+                slug: slugify(title),
+                purpose: plot.category === 'Rental' ? 'rent' : 'buy',
+                type: propType,
+                category_id: propType === 'Homes' ? 'cat-homes' : propType === 'Commercial' ? 'cat-commercial' : 'cat-plots',
+                subcategory_id: '',
+                price: plot.demand_price || 0,
+                price_prefix: 'PKR',
+                city: 'Faisalabad',
+                location: `${plot.block}, ${plot.society_phase}`,
+                area_size: plot.size_value || 5,
+                area_unit: plot.size_unit || 'Marla',
+                bedrooms: propType === 'Homes' ? 3 : 0,
+                bathrooms: propType === 'Homes' ? 3 : 0,
+                description: [
+                  `${title}.`,
+                  plot.road_width ? `Road Width: ${plot.road_width}.` : '',
+                  plot.plot_features ? `Highlights: ${plot.plot_features}.` : '',
+                  plot.notes || '',
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+                features: ['Electricity', 'Water Supply', '24/7 Security', 'Carpeted Roads'],
+                thumbnail_url: '',
+                images: [],
+                youtube_url: '',
+                map_url: '',
+                is_featured: false,
+                is_active: true,
+                agent_name: 'Citi property Real Estate',
+                agent_phone: '03218653500',
+                agent_whatsapp: '923218653500',
+              });
+              setNewCustomFeature('');
+              setCustomImageUrl('');
+              setPropertyModalOpen(true);
+              showToast(`Loaded Plot #${plot.plot_number} into Website Ad / Listing Editor!`);
+            }}
+            onDeleteConfirm={({ title, description, onConfirm }) => {
+              setDeleteConfirm({
+                isOpen: true,
+                title,
+                description,
+                onConfirm: async () => {
+                  await onConfirm();
+                  setDeleteConfirm((prev) => ({ ...prev, isOpen: false }));
+                },
+              });
+            }}
+          />
         )}
 
         {/* TAB 2: PROPERTIES MANAGER */}

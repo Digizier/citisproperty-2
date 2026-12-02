@@ -9,6 +9,14 @@ import { submitInquiry } from '@/lib/db';
 const STORAGE_KEY = 'citis_popup_lead_v1';
 const MAX_DAILY_IMPRESSIONS = 2;
 
+function getLocalDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 interface PopupStorageData {
   submitted: boolean;
   date: string;
@@ -34,12 +42,12 @@ export default function LeadCapturePopup() {
     setIsMounted(true);
 
     // Strictly Home Page only
-    if (pathname !== '/') {
+    if (pathname !== '/' && pathname !== '') {
       return;
     }
 
     try {
-      const todayStr = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+      const todayStr = getLocalDateKey(); // Local YYYY-MM-DD
       const raw = localStorage.getItem(STORAGE_KEY);
       let data: PopupStorageData = {
         submitted: false,
@@ -62,15 +70,16 @@ export default function LeadCapturePopup() {
         }
       }
 
-      // If user already submitted their lead, NEVER show again
-      if (data.submitted) {
-        return;
-      }
-
-      // If it's a new day, reset daily counter
+      // On any NEW day, reset daily count & submission lock so returning visitors see the popup again
       if (data.date !== todayStr) {
         data.date = todayStr;
         data.count = 0;
+        data.submitted = false;
+      }
+
+      // If user already submitted TODAY, don't interrupt again on the same day
+      if (data.submitted) {
+        return;
       }
 
       // Check daily impression limit (Max 2 times per day)
@@ -137,9 +146,9 @@ export default function LeadCapturePopup() {
         status: 'New',
       });
 
-      // Mark as submitted permanently so it never shows again
+      // Mark as submitted for TODAY (resets automatically on another day)
       try {
-        const todayStr = new Date().toISOString().slice(0, 10);
+        const todayStr = getLocalDateKey();
         const data: PopupStorageData = {
           submitted: true,
           date: todayStr,

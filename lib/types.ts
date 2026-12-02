@@ -90,7 +90,35 @@ export interface Inquiry {
   status: 'New' | 'Contacted' | 'Closed' | 'Approved' | (string & {});
   type?: 'Direct Inquiry' | 'Listing Submission' | (string & {});
   listing_data?: Partial<Property>;
+  crm_stage?: 'New' | 'Contacted' | 'Site Visit' | 'Negotiation' | 'Closed Won' | 'Lost' | (string & {});
+  follow_up_date?: string;
+  budget?: string;
+  preferred_block?: string;
+  preferred_size?: string;
+  crm_notes?: string;
   created_at?: string;
+}
+
+export interface CrmInventoryItem {
+  id: string;
+  plot_number: string;
+  block: string;
+  society_phase: string;
+  category: 'Residential Plot' | 'House / Villa' | 'Commercial Plot / Shop' | 'File / Affidavit' | 'Rental' | (string & {});
+  size_value: number;
+  size_unit: AreaUnit;
+  road_width?: string;
+  plot_features?: string;
+  demand_price: number;
+  rate_per_marla?: number;
+  owner_name?: string;
+  owner_phone?: string;
+  deal_type?: 'Direct Owner' | 'Dealer / Mandate' | 'Company File' | (string & {});
+  status: 'Available' | 'Token / Hold' | 'Sold' | 'Rented' | (string & {});
+  notes?: string;
+  linked_property_id?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface SiteSettings {

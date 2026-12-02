@@ -98,7 +98,38 @@ async function setup() {
       property_id TEXT,
       property_title TEXT,
       status TEXT DEFAULT 'New',
+      type TEXT DEFAULT 'Direct Inquiry',
+      listing_data JSONB,
+      crm_stage TEXT DEFAULT 'New',
+      follow_up_date TEXT DEFAULT '',
+      budget TEXT DEFAULT '',
+      preferred_block TEXT DEFAULT '',
+      preferred_size TEXT DEFAULT '',
+      crm_notes TEXT DEFAULT '',
       created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    -- CRM Plot & Property Inventory table
+    CREATE TABLE IF NOT EXISTS public.crm_inventory (
+      id TEXT PRIMARY KEY,
+      plot_number TEXT NOT NULL,
+      block TEXT NOT NULL DEFAULT 'A Block',
+      society_phase TEXT NOT NULL DEFAULT 'Citi Housing Samundri Road',
+      category TEXT NOT NULL DEFAULT 'Residential Plot',
+      size_value NUMERIC NOT NULL DEFAULT 5,
+      size_unit TEXT NOT NULL DEFAULT 'Marla',
+      road_width TEXT DEFAULT '',
+      plot_features TEXT DEFAULT '',
+      demand_price BIGINT NOT NULL DEFAULT 0,
+      rate_per_marla BIGINT DEFAULT 0,
+      owner_name TEXT DEFAULT '',
+      owner_phone TEXT DEFAULT '',
+      deal_type TEXT DEFAULT 'Direct Owner',
+      status TEXT NOT NULL DEFAULT 'Available',
+      notes TEXT DEFAULT '',
+      linked_property_id TEXT DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
     );
 
     -- Site Settings table

@@ -8,6 +8,7 @@ import {
   Inquiry,
   SiteSettings,
   PropertyFilter,
+  CrmInventoryItem,
 } from './types';
 
 // Events for cross-component and cross-tab real-time reactivity
@@ -18,6 +19,7 @@ export const DB_EVENTS = {
   SETTINGS_UPDATED: 'citis_settings_updated',
   INQUIRIES_UPDATED: 'citis_inquiries_updated',
   SOCIETIES_UPDATED: 'citis_societies_updated',
+  CRM_INVENTORY_UPDATED: 'citis_crm_inventory_updated',
 };
 
 const dispatchDbEvent = (eventName: string) => {
@@ -744,6 +746,27 @@ export async function adminSaveSiteSettings(
    INQUIRIES / LEADS API
    ========================================================================= */
 
+export async function triggerLeadEmailNotification(inquiry: Partial<Inquiry>): Promise<{ ok: boolean; error?: string }> {
+  if (typeof window === 'undefined') return { ok: false, error: 'Server context' };
+  try {
+    const res = await fetch('/api/send-lead-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(inquiry),
+      keepalive: true,
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      console.warn('Lead email notification response:', res.status, text);
+      return { ok: false, error: text || `HTTP ${res.status}` };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    console.warn('Lead email notification skipped:', err?.message || err);
+    return { ok: false, error: err?.message || 'Network error' };
+  }
+}
+
 export async function submitInquiry(inquiry: Partial<Inquiry>): Promise<Inquiry> {
   const id = `inq-${Date.now()}`;
   const payload: Inquiry = {
@@ -757,16 +780,26 @@ export async function submitInquiry(inquiry: Partial<Inquiry>): Promise<Inquiry>
     status: (inquiry.status as any) || 'New',
     type: inquiry.type || 'Direct Inquiry',
     listing_data: inquiry.listing_data || undefined,
+    crm_stage: inquiry.crm_stage || 'New',
+    follow_up_date: inquiry.follow_up_date || '',
+    budget: inquiry.budget || '',
+    preferred_block: inquiry.preferred_block || '',
+    preferred_size: inquiry.preferred_size || '',
+    crm_notes: inquiry.crm_notes || '',
     created_at: new Date().toISOString(),
   };
 
   try {
     const { data, error } = await supabase.from('inquiries').insert(payload).select().single();
     if (error) throw error;
+    const saved = (data as Inquiry) || payload;
+    // Trigger instant Resend email alert to citiproperty90@gmail.com (non-blocking if email fails)
+    await triggerLeadEmailNotification(saved);
     dispatchDbEvent(DB_EVENTS.INQUIRIES_UPDATED);
-    return (data as Inquiry) || payload;
+    return saved;
   } catch (err) {
     console.error('Submit inquiry error:', err);
+    await triggerLeadEmailNotification(payload);
     dispatchDbEvent(DB_EVENTS.INQUIRIES_UPDATED);
     return payload;
   }
@@ -1037,4 +1070,150 @@ export async function adminDeleteSociety(id: string): Promise<boolean> {
     console.error('adminDeleteSociety error:', err);
     throw new Error(err.message || 'Failed to delete society');
   }
+}
+
+/* =========================================================================
+   CRM INVENTORY & LEAD PIPELINE API
+   ========================================================================= */
+
+export async function adminUpdateInquiryCrm(
+  id: string,
+  updates: Partial<Pick<Inquiry, 'status' | 'crm_stage' | 'follow_up_date' | 'budget' | 'preferred_block' | 'preferred_size' | 'crm_notes'>>
+): Promise<boolean> {
+  try {
+    const { error } = await supabase.from('inquiries').update(updates).eq('id', id);
+    if (error) throw error;
+    dispatchDbEvent(DB_EVENTS.INQUIRIES_UPDATED);
+    return true;
+  } catch (err) {
+    console.error('adminUpdateInquiryCrm error:', err);
+    return false;
+  }
+}
+
+export async function getCrmInventory(): Promise<CrmInventoryItem[]> {
+  try {
+    const { data, error } = await supabase
+      .from('crm_inventory')
+      .select('*')
+      .order('updated_at', { ascending: false });
+
+    if (error) throw error;
+    return (data as CrmInventoryItem[]) || [];
+  } catch (err) {
+    console.warn('getCrmInventory error:', err);
+    return [];
+  }
+}
+
+export async function adminSaveCrmInventoryItem(
+  item: Partial<CrmInventoryItem>
+): Promise<CrmInventoryItem> {
+  const isEdit = Boolean(item.id);
+  const id = item.id || `inv-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+  const sizeVal = Number(item.size_value) || 5;
+  const demand = Number(item.demand_price) || 0;
+  const computedRate =
+    item.rate_per_marla && Number(item.rate_per_marla) > 0
+      ? Number(item.rate_per_marla)
+      : demand > 0 && sizeVal > 0 && (item.size_unit || 'Marla') === 'Marla'
+      ? Math.round(demand / sizeVal)
+      : 0;
+
+  const payload: CrmInventoryItem = {
+    id,
+    plot_number: (item.plot_number || '').trim(),
+    block: (item.block || 'A Block').trim(),
+    society_phase: (item.society_phase || 'Citi Housing Samundri Road').trim(),
+    category: item.category || 'Residential Plot',
+    size_value: sizeVal,
+    size_unit: item.size_unit || 'Marla',
+    road_width: (item.road_width || '').trim(),
+    plot_features: (item.plot_features || '').trim(),
+    demand_price: demand,
+    rate_per_marla: computedRate,
+    owner_name: (item.owner_name || '').trim(),
+    owner_phone: (item.owner_phone || '').trim(),
+    deal_type: item.deal_type || 'Direct Owner',
+    status: item.status || 'Available',
+    notes: (item.notes || '').trim(),
+    linked_property_id: item.linked_property_id || '',
+    updated_at: new Date().toISOString(),
+    ...(isEdit ? {} : { created_at: new Date().toISOString() }),
+  };
+
+  const { data, error } = await supabase
+    .from('crm_inventory')
+    .upsert(payload)
+    .select()
+    .single();
+
+  if (error) throw error;
+  dispatchDbEvent(DB_EVENTS.CRM_INVENTORY_UPDATED);
+  return (data as CrmInventoryItem) || payload;
+}
+
+export async function adminUpdateCrmInventoryStatus(
+  id: string,
+  status: CrmInventoryItem['status']
+): Promise<boolean> {
+  try {
+    const { error } = await supabase
+      .from('crm_inventory')
+      .update({ status, updated_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) throw error;
+    dispatchDbEvent(DB_EVENTS.CRM_INVENTORY_UPDATED);
+    return true;
+  } catch (err) {
+    console.error('adminUpdateCrmInventoryStatus error:', err);
+    return false;
+  }
+}
+
+export async function adminDeleteCrmInventoryItem(id: string): Promise<boolean> {
+  const { error } = await supabase.from('crm_inventory').delete().eq('id', id);
+  if (error) throw error;
+  dispatchDbEvent(DB_EVENTS.CRM_INVENTORY_UPDATED);
+  return true;
+}
+
+export async function adminBulkInsertCrmInventory(
+  items: Partial<CrmInventoryItem>[]
+): Promise<number> {
+  const now = new Date().toISOString();
+  const rows = items.map((item, idx) => {
+    const sizeVal = Number(item.size_value) || 5;
+    const demand = Number(item.demand_price) || 0;
+    const computedRate =
+      demand > 0 && sizeVal > 0 && (item.size_unit || 'Marla') === 'Marla'
+        ? Math.round(demand / sizeVal)
+        : 0;
+    return {
+      id: `inv-${Date.now()}-${idx}-${Math.floor(Math.random() * 1000)}`,
+      plot_number: (item.plot_number || '').trim(),
+      block: (item.block || 'A Block').trim(),
+      society_phase: (item.society_phase || 'Citi Housing Samundri Road').trim(),
+      category: item.category || 'Residential Plot',
+      size_value: sizeVal,
+      size_unit: item.size_unit || 'Marla',
+      road_width: (item.road_width || '').trim(),
+      plot_features: (item.plot_features || '').trim(),
+      demand_price: demand,
+      rate_per_marla: computedRate,
+      owner_name: (item.owner_name || '').trim(),
+      owner_phone: (item.owner_phone || '').trim(),
+      deal_type: item.deal_type || 'Direct Owner',
+      status: item.status || 'Available',
+      notes: (item.notes || '').trim(),
+      linked_property_id: item.linked_property_id || '',
+      created_at: now,
+      updated_at: now,
+    };
+  });
+
+  const { error } = await supabase.from('crm_inventory').insert(rows);
+  if (error) throw error;
+  dispatchDbEvent(DB_EVENTS.CRM_INVENTORY_UPDATED);
+  return rows.length;
 }
