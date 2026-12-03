@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 
 test.describe('Lead Popup Daily Reset & Admin CRM Suite Verification', () => {
-  test('Popup appears immediately on homepage and resets on a new day even after prior submission', async ({ page }) => {
+  test('Popup appears after 25s delay on homepage and resets on a new day even after prior submission', async ({ page }) => {
+    await page.clock.install();
+
     // Simulate a previous visitor who submitted yesterday
     await page.addInitScript(() => {
       localStorage.setItem(
@@ -18,6 +20,11 @@ test.describe('Lead Popup Daily Reset & Admin CRM Suite Verification', () => {
     await page.goto('/');
 
     const dialog = page.locator('[role="dialog"]');
+    // Should NOT appear immediately on page load
+    await expect(dialog).toHaveCount(0);
+
+    // Fast-forward 25 seconds
+    await page.clock.fastForward(25000);
     await expect(dialog).toBeVisible({ timeout: 5000 });
     await expect(dialog).toContainText('Whatsapp Now');
     await expect(dialog).toContainText('Citi property Real Estate');
@@ -27,10 +34,12 @@ test.describe('Lead Popup Daily Reset & Admin CRM Suite Verification', () => {
     await expect(dialog).toBeHidden();
 
     await page.goto('/citi-housing-faisalabad/');
+    await page.clock.fastForward(25000);
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
   });
 
   test('Clicking Whatsapp Now submits inquiry, triggers email API, and opens universal wa.me link', async ({ page }) => {
+    await page.clock.install();
     let emailPayload: any = null;
     let dbPayload: any = null;
 
@@ -58,6 +67,7 @@ test.describe('Lead Popup Daily Reset & Admin CRM Suite Verification', () => {
 
     await page.goto('/');
     const dialog = page.locator('[role="dialog"]');
+    await page.clock.fastForward(25000);
     await expect(dialog).toBeVisible({ timeout: 5000 });
 
     await dialog.getByPlaceholder('Apna poora naam likhein').fill('Ali Raza');

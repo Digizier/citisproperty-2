@@ -9,6 +9,7 @@ import { trackEvent } from '@/lib/analytics';
 
 const STORAGE_KEY = 'citis_popup_lead_v1';
 const MAX_DAILY_IMPRESSIONS = 2;
+const POPUP_DELAY_MS = 25000; // 25 seconds delay on homepage
 
 function getLocalDateKey(): string {
   const now = new Date();
@@ -64,6 +65,8 @@ export default function LeadCapturePopup() {
       return;
     }
 
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+
     try {
       const todayStr = getLocalDateKey(); // Local YYYY-MM-DD
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -105,16 +108,26 @@ export default function LeadCapturePopup() {
         return;
       }
 
-      // Increment count for today and save
-      data.count += 1;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-
-      // Direct instant show (no 2-second delay)
-      setIsOpen(true);
+      // Wait 25 seconds before showing popup, then record impression
+      timerId = setTimeout(() => {
+        try {
+          data.count += 1;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch {
+          // Safe fallback
+        }
+        setIsOpen(true);
+      }, POPUP_DELAY_MS);
     } catch {
       // Safe fallback if localStorage is restricted
-      setIsOpen(true);
+      timerId = setTimeout(() => {
+        setIsOpen(true);
+      }, POPUP_DELAY_MS);
     }
+
+    return () => {
+      if (timerId) clearTimeout(timerId);
+    };
   }, [pathname]);
 
   // Lock background scroll when modal is open
