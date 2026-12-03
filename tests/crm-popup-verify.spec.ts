@@ -19,7 +19,7 @@ test.describe('Lead Popup Daily Reset & Admin CRM Suite Verification', () => {
 
     const dialog = page.locator('[role="dialog"]');
     await expect(dialog).toBeVisible({ timeout: 5000 });
-    await expect(dialog).toContainText('Get Upto date');
+    await expect(dialog).toContainText('Whatsapp Now');
     await expect(dialog).toContainText('Citi property Real Estate');
 
     // Close popup and verify subpage does NOT show popup
@@ -28,6 +28,58 @@ test.describe('Lead Popup Daily Reset & Admin CRM Suite Verification', () => {
 
     await page.goto('/citi-housing-faisalabad/');
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
+  });
+
+  test('Clicking Whatsapp Now submits inquiry, triggers email API, and opens universal wa.me link', async ({ page }) => {
+    let emailPayload: any = null;
+    let dbPayload: any = null;
+
+    await page.route('**/rest/v1/inquiries*', async (route) => {
+      if (route.request().method() === 'POST') {
+        dbPayload = route.request().postDataJSON();
+        await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify(dbPayload) });
+      } else {
+        await route.continue();
+      }
+    });
+
+    await page.route('**/api/send-lead-email', async (route) => {
+      emailPayload = route.request().postDataJSON();
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+    });
+
+    await page.addInitScript(() => {
+      (window as any).__openedWaUrl = '';
+      window.open = ((url?: string | URL) => {
+        (window as any).__openedWaUrl = String(url || '');
+        return { closed: false } as Window;
+      }) as typeof window.open;
+    });
+
+    await page.goto('/');
+    const dialog = page.locator('[role="dialog"]');
+    await expect(dialog).toBeVisible({ timeout: 5000 });
+
+    await dialog.getByPlaceholder('Apna poora naam likhein').fill('Ali Raza');
+    await dialog.getByPlaceholder('0321 8653500').fill('03001234567');
+    await dialog.getByPlaceholder(/Citi Housing Phase 1/i).fill('Block A Samundri Road');
+    await dialog.getByRole('button', { name: /Whatsapp Now/i }).click();
+
+    await expect(dialog.getByText(/Shukriya, Ali Raza!/i)).toBeVisible({ timeout: 5000 });
+    await expect(dialog.getByRole('link', { name: /Open WhatsApp Chat/i })).toHaveAttribute(
+      'href',
+      /https:\/\/wa\.me\/923218653500\?text=/
+    );
+
+    const openedUrl = await page.evaluate(() => (window as any).__openedWaUrl);
+    expect(openedUrl).toMatch(/^https:\/\/wa\.me\/923218653500\?text=/);
+    expect(openedUrl).toContain('Ali%20Raza');
+    expect(openedUrl).toContain('03001234567');
+
+    expect(dbPayload).toBeTruthy();
+    expect(dbPayload.name).toBe('Ali Raza');
+    expect(emailPayload).toBeTruthy();
+    expect(emailPayload.name).toBe('Ali Raza');
   });
 
   test('Admin CRM Suite submenus, Excel-style Plot Search, and Supabase CRUD', async ({ page }) => {

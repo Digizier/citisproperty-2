@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
-import { X, Phone, MapPin, User, CheckCircle2, Sparkles, Loader2, Send } from 'lucide-react';
-import { submitInquiry } from '@/lib/db';
+import { X, Phone, MapPin, User, CheckCircle2, Sparkles, Loader2, MessageCircle } from 'lucide-react';
+import { submitInquiry, getSiteSettings, DB_EVENTS } from '@/lib/db';
+import { trackEvent } from '@/lib/analytics';
 
 const STORAGE_KEY = 'citis_popup_lead_v1';
 const MAX_DAILY_IMPRESSIONS = 2;
@@ -37,6 +38,23 @@ export default function LeadCapturePopup() {
   const [submitting, setSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [agencyWhatsapp, setAgencyWhatsapp] = useState('923218653500');
+  const [submittedWaUrl, setSubmittedWaUrl] = useState('');
+
+  useEffect(() => {
+    const loadSettings = async () => {
+      try {
+        const s = await getSiteSettings();
+        const digits = (s?.whatsapp || '923218653500').replace(/[^0-9]/g, '');
+        if (digits) setAgencyWhatsapp(digits);
+      } catch {
+        // Fallback to default number
+      }
+    };
+    loadSettings();
+    window.addEventListener(DB_EVENTS.SETTINGS_UPDATED, loadSettings);
+    return () => window.removeEventListener(DB_EVENTS.SETTINGS_UPDATED, loadSettings);
+  }, []);
 
   useEffect(() => {
     setIsMounted(true);
@@ -135,16 +153,31 @@ export default function LeadCapturePopup() {
 
     setSubmitting(true);
 
+    const waText = [
+      'Assalam-o-Alaikum, I want up-to-date property rates & details from citisproperty.com.',
+      `Name: ${trimmedName}`,
+      `Contact: ${trimmedPhone}`,
+      trimmedAddress ? `Address / Location: ${trimmedAddress}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    // Universal wa.me link works seamlessly on both normal WhatsApp & WhatsApp Business
+    const waUrl = `https://wa.me/${agencyWhatsapp}?text=${encodeURIComponent(waText)}`;
+    setSubmittedWaUrl(waUrl);
+
     try {
-      // Submit lead to Supabase inquiries table
+      // 1. Save lead to Supabase inquiries table & trigger Resend email to citiproperty90@gmail.com
       await submitInquiry({
         name: trimmedName,
         phone: trimmedPhone,
         message: trimmedAddress ? `Address: ${trimmedAddress}` : 'Address not specified',
-        property_title: 'Instant Lead (Website Popup)',
+        property_title: 'Instant Lead (Website Popup - WhatsApp)',
         type: 'Direct Inquiry',
         status: 'New',
       });
+
+      trackEvent('whatsapp', { id: 'site', title: 'Homepage Lead Popup' });
 
       // Mark as submitted for TODAY (resets automatically on another day)
       try {
@@ -161,10 +194,16 @@ export default function LeadCapturePopup() {
 
       setIsSuccess(true);
 
-      // Auto close after 2.5s
+      // 2. Open WhatsApp (supports both normal WhatsApp & WhatsApp Business)
+      const waWindow = window.open(waUrl, '_blank', 'noopener,noreferrer');
+      if (!waWindow || waWindow.closed) {
+        window.location.href = waUrl;
+      }
+
+      // Auto close after 3.5s
       setTimeout(() => {
         setIsOpen(false);
-      }, 2500);
+      }, 3500);
     } catch (err) {
       console.error('Lead popup submission error:', err);
       setErrorMessage('Something went wrong. Please check your connection and try again.');
@@ -214,10 +253,21 @@ export default function LeadCapturePopup() {
             <div className="space-y-1.5">
               <h3 className="text-xl font-black text-white">Shukriya, {name}!</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Aapki details successfully receive ho chuki hain. Hamari Citi Property specialist team jald hi aap se rabta karegi.
+                Aapki details receive ho chuki hain aur WhatsApp chat open ki ja rahi hai.
               </p>
             </div>
-            <div className="pt-2 text-[11px] text-brand-gold-300 font-semibold inline-flex items-center gap-1.5">
+            {submittedWaUrl && (
+              <a
+                href={submittedWaUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-white font-black text-xs inline-flex items-center justify-center gap-2 shadow-lg transition-colors"
+              >
+                <MessageCircle className="w-4 h-4 fill-white" />
+                <span>Open WhatsApp Chat</span>
+              </a>
+            )}
+            <div className="pt-1 text-[11px] text-brand-gold-300 font-semibold inline-flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" />
               <span>Citi property Real Estate Faisalabad</span>
             </div>
@@ -329,17 +379,17 @@ export default function LeadCapturePopup() {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex-[2] py-2.5 px-4 rounded-xl bg-gradient-to-r from-brand-gold-500 via-brand-gold-400 to-amber-500 hover:from-brand-gold-600 hover:to-amber-600 text-slate-950 font-black text-xs inline-flex items-center justify-center gap-1.5 shadow-lg shadow-brand-gold-500/20 transition-all cursor-pointer disabled:opacity-60"
+                  className="flex-[2] py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#25D366] via-emerald-500 to-emerald-600 hover:from-[#20bd5a] hover:to-emerald-700 text-white font-black text-xs inline-flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/25 transition-all cursor-pointer disabled:opacity-60"
                 >
                   {submitting ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Submitting...</span>
+                      <span>Connecting...</span>
                     </>
                   ) : (
                     <>
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Get Upto date</span>
+                      <MessageCircle className="w-4 h-4 fill-white" />
+                      <span>Whatsapp Now</span>
                     </>
                   )}
                 </button>
